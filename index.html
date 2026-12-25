@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>For You</title>
+<meta name="claude:search" content="An interactive 3D particle rose bouquet, a digital flower gift. Tap to start the music, then drag to turn the bouquet and pinch or scroll to zoom.">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;1,400&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#020102;color:#fff;font-family:"Cormorant Garamond",Georgia,serif}
+canvas{display:block;touch-action:none}
+#intro{position:fixed;inset:0;z-index:5;background:#020102;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;text-align:center;padding:24px;transition:opacity 1.8s}
+#intro.gone{opacity:0;pointer-events:none;visibility:hidden;transition:opacity 1.8s,visibility 0s 1.8s}
+#intro p{font:italic 400 clamp(24px,6vw,38px) "Cormorant Garamond",Georgia,serif;margin:0;animation:glow 3.5s ease-in-out infinite}
+#go{background:none;border:1px solid #ff6faf66;color:#ff6faf;padding:14px 28px;border-radius:40px;font:16px "Cormorant Garamond",serif;letter-spacing:.2em;cursor:pointer;animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{50%{text-shadow:0 0 18px #ff168b;box-shadow:none;opacity:.7}}
+.cap{position:fixed;left:0;right:0;text-align:center;font:14px "IBM Plex Mono",monospace;opacity:0;transition:opacity 2s;pointer-events:none}
+#c1{top:calc(20px + env(safe-area-inset-top,0px))}#c2{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+#player{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));width:min(440px,calc(100% - 20px));display:flex;align-items:center;gap:10px;font:11px "IBM Plex Mono",monospace;color:#ffb8d8}
+#player button{background:none;border:1px solid #ff6faf55;color:#ffb8d8;border-radius:20px;padding:6px 10px;font:inherit;cursor:pointer}
+#seek{flex:1;min-width:40px;accent-color:#ff168b;height:2px}
+#wave{display:flex;gap:2px;align-items:center;height:18px}#wave i{width:2px;height:3px;background:#ff168b}
+#st{width:52px}
+</style>
+</head>
+<body>
+<div id="intro"><p>Something beautiful is waiting for you...</p><button id="go">TAP TO EXPERIENCE</button></div>
+<div class="cap" id="c1">Real flowers die. These don’t.</div>
+<div class="cap" id="c2">Yours, forever.</div>
+<div id="player"><button id="pp">Play</button><button id="mu">Mute</button><div id="wave"></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Progress"><span id="st">Ready</span></div>
+<audio id="au" src="music.mp3" loop preload="auto"></audio>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=(x,y,z)=>new THREE.Vector3(x,y,z),rnd=(a=1,b=0)=>b+Math.random()*(a-b);
+const mobile=matchMedia('(pointer:coarse)').matches,Q=mobile||(navigator.hardwareConcurrency||4)<5?.6:1;
+const R=new THREE.WebGLRenderer({powerPreference:'high-performance'}),PR=Math.min(devicePixelRatio,mobile?1.5:2);
+R.setPixelRatio(PR);R.setClearColor(0x020102);document.body.prepend(R.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(36,1,.1,100),bq=new THREE.Group();scene.add(bq);
+const U={t:{value:0},p:{value:0},bass:{value:0},mid:{value:0},high:{value:0},amp:{value:0},s:{value:1}};
+
+const mat=new THREE.ShaderMaterial({uniforms:U,vertexShader:`
+attribute vec3 color;attribute float delay,size,seed;uniform float t,p,bass,mid,high,amp,s;varying vec3 c;
+void main(){
+float k=smoothstep(0.,1.,clamp((p-delay)/1.8,0.,1.));
+vec3 q=position;
+q+=.012*vec3(sin(t*1.3+seed*40.),cos(t*1.1+seed*71.),sin(t*.9+seed*23.));
+q*=1.+bass*.025*(.5+seed);
+vec3 from=q+vec3(sin(seed*91.),cos(seed*57.),sin(seed*33.))*2.5;
+q=mix(from,q,k);
+vec4 m=modelViewMatrix*vec4(q,1.);gl_Position=projectionMatrix*m;
+float spark=step(.975,fract(seed*13.7+floor(t*6.)*.137))*high;
+gl_PointSize=size*s*k*(1.+spark*1.2)/-m.z;
+float pink=step(color.g,color.r*.7);
+c=color*(.82+.18*sin(t*2.+seed*60.)+amp*.12+mid*.15*pink)+spark*.8;
+}`,fragmentShader:`varying vec3 c;void main(){float d=length(gl_PointCoord-.5);if(d>.5)discard;gl_FragColor=vec4(c*(1.05-d),1.);}`});
+
+let P,C,D,S,E;const reset=()=>{P=[];C=[];D=[];S=[];E=[]};reset();
+function dot(v,col,delay,size){P.push(v.x,v.y,v.z);C.push(col.r,col.g,col.b);D.push(delay+rnd(.5));S.push(size);E.push(Math.random())}
+function flush(){const g=new THREE.BufferGeometry(),a=(n,d,k)=>g.setAttribute(n,new THREE.Float32BufferAttribute(d,k));a('position',P,3);a('color',C,3);a('delay',D,1);a('size',S,1);a('seed',E,1);const o=new THREE.Points(g,mat);o.frustumCulled=false;bq.add(o)}
+const col=h=>new THREE.Color(h),deep=col('#4a0028'),mag=col('#c00068'),pink=col('#ff168b'),soft=col('#ff6faf'),white=col('#ffe3f0'),emer=col('#063b27'),leafHi=col('#2f8a62'),silver=col('#c2bec8'),Z=V(0,0,1);
+
+function rose(c,r,face,start){
+ const q=new THREE.Quaternion().setFromUnitVectors(V(0,1,0),face.normalize()),N=26,nu=Math.round(24*Math.sqrt(Q)),nv=Math.round(30*Math.sqrt(Q));
+ for(let i=0;i<N;i++){const t=i/(N-1),a=i*2.39996,w=1.25-.35*t,ph=rnd(6);
+  for(let j=2;j<=nu;j++){const u=j/nu;for(let k=0;k<=nv;k++){const v=k/nv*2-1;
+   const an=a+v*w*Math.sin(Math.PI*(.18+.6*u)),edge=1-.22*v*v*v*v;
+   const rad=r*((.08+.92*t)*Math.pow(u,.6)+.2*t*t*Math.pow(u,5));
+   const y=r*((.72-.48*t)*u*edge+.2*(1-t)-.16*t*Math.pow(u,6)+.025*Math.sin(v*7+ph)*u);
+   const x=V(Math.cos(an)*rad,y,Math.sin(an)*rad).applyQuaternion(q).add(c);
+   const tip=j>=nu-1;
+   const cl=tip?soft.clone().lerp(white,.02+.14*(1-Math.abs(v))):deep.clone().lerp(mag,Math.min(1,u*1.8)).lerp(pink,Math.max(0,u*1.6-.7));
+   if(t<.25)cl.lerp(pink,.3);
+   dot(x,cl,start+t*2,(tip?.04:.032)*(Q<1?1.25:1));
+ }}}
+ for(let i=0;i<90*Q;i++)dot(V(rnd(1,-1),rnd(1.6,-.2),rnd(1,-1)).multiplyScalar(r*1.1).applyQuaternion(q).add(c),soft,start+3,rnd(.035,.012));
+}
+function leaf(base,tip,w,delay){
+ const d=tip.clone().sub(base),side=d.clone().cross(Z).normalize();
+ for(let i=0;i<420*Q;i++){let u=Math.random(),v=rnd(1,-1);
+  const vein=i%5==0,edge=i%4==0;
+  if(vein){if(i%10)v=0;else{const s=Math.sign(v);v=s*rnd(.8);u=Math.min(1,Math.floor(u*6)/7+Math.abs(v)*.14)}}
+  if(edge)v=Math.sign(v);
+  const x=base.clone().addScaledVector(d,u).addScaledVector(side,v*w*Math.sin(Math.PI*u)*(1-u*.3));x.z+=.12*v*v;
+  dot(x,vein||edge?leafHi:emer.clone().lerp(leafHi,rnd(.35)),delay,.032)}
+}
+function curve(pts,n,width,cl,delay,size){
+ const cu=new THREE.CatmullRomCurve3(pts.map(a=>V(...a)));
+ for(let i=0;i<n*Q;i++){const u=Math.random(),x=cu.getPoint(u),tg=cu.getTangent(u),side=tg.cross(Z).normalize();
+  const band=Math.floor(rnd(7))/6-.5;x.addScaledVector(side,band*width);x.z+=rnd(.03);
+  dot(x,cl.clone().multiplyScalar(rnd(1.1,.55)),delay,size)}
+}
+
+// roses: centre first
+[[0,.95,.75,1.02,0],[-1.15,1.25,.25,.72,1.3],[1.15,1.15,.25,.74,1.7],[-.5,1.85,0,.66,2.1],[.6,1.9,-.05,.64,2.5],[-1.2,.45,.45,.6,2.9],[1.15,.4,.5,.58,3.2]]
+ .forEach(([x,y,z,r,s])=>rose(V(x,y,z),r,V(x*.35,.45+(y-1)*.3,1),.3+s));
+flush();reset();
+for(let i=0;i<34;i++){const a=i/34*Math.PI*2,x=Math.cos(a),y=Math.sin(a),l=rnd(1.15,.85);
+ leaf(V(x*.7,.9+y*.55,-.25),V(x*2.1*l,1+y*1.65*l,-.25+rnd(.25,-.25)),.3,4+rnd(1))}
+for(let i=0;i<22;i++){const x=rnd(1.4,-1.4);
+ curve([[x,rnd(1.3,.3),-.15],[x*.3,-.6,.05],[x*.1,-1.35,.15],[-x*.55,rnd(-2.8,-3.4),.1]],240,.02,i%3?leafHi:silver,4.6,.026)}
+// wrap cone
+for(let i=0;i<46;i++){const u=i/45*2-1;curve([[u*1.85,.4-Math.abs(u)*-.35,.1],[u*.7,-.55,.4],[u*.14,-1.35,.45]],120,.015,silver.clone().multiplyScalar(.75),5.2,.024)}
+// bow
+for(const s of[-1,1]){
+ curve([[0,-1.35,.55],[s*.55,-.95,.65],[s*1.15,-1.05,.55],[s*.95,-1.55,.65],[0,-1.4,.6]],1700,.22,silver,6,.03);
+ curve([[0,-1.42,.62],[s*.3,-1.95,.7],[s*.45,-2.6,.55],[s*.75,-3.25,.5]],1200,.24,silver,6.3,.03)}
+for(let i=0;i<350*Q;i++)dot(V(rnd(.18,-.18),-1.38+rnd(.13,-.13),.72),silver,6.2,.032);
+curve([[.1,-1.4,.7],[.5,-1.75,.85],[1,-2,.9]],160,.01,silver,6.8,.022);
+flush();
+
+const cv=document.createElement('canvas');cv.width=384;cv.height=192;
+const tag=new THREE.Mesh(new THREE.PlaneGeometry(1.15,.575),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,opacity:0}));
+function drawTag(){const g=cv.getContext('2d');g.clearRect(0,0,384,192);g.fillStyle='#050305';g.strokeStyle='#ddd';g.lineWidth=5;g.beginPath();[[60,8],[376,8],[376,184],[60,184],[8,96]].forEach(p=>g.lineTo(...p));g.closePath();g.fill();g.stroke();g.fillStyle='#eee';g.font='54px "Cormorant Garamond",Georgia,serif';g.textAlign='center';g.textBaseline='middle';g.fillText('FOR YOU',220,100);g.beginPath();g.arc(48,96,9,0,7);g.stroke();tag.material.map.needsUpdate=true}
+drawTag();document.fonts&&document.fonts.ready.then(drawTag);
+tag.position.set(1.45,-2.15,.95);tag.rotation.z=-.3;bq.add(tag);
+
+// falling petals and dust, fully on GPU
+function field(n,petal){
+ const g=new THREE.BufferGeometry(),a=[],b=[];
+ for(let i=0;i<n;i++){a.push(rnd(7,-7),rnd(12),rnd(4,-6));b.push(Math.random())}
+ g.setAttribute('position',new THREE.Float32BufferAttribute(a,3));g.setAttribute('seed',new THREE.Float32BufferAttribute(b,1));
+ const o=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,defines:petal?{PETAL:1}:{},
+ vertexShader:`attribute float seed;uniform float t,s,high,p;varying float k,a,al;
+ void main(){vec3 q=position;
+ #ifdef PETAL
+ q.y=6.-mod(position.y+t*(.3+seed*.5),12.);q.x+=sin(t*.5+seed*30.)*(.4+step(.8,seed));float z=.11+seed*.16;
+ al=smoothstep(.5,3.,p)*(q.z>1.5?.5:.9);
+ #else
+ q.y+=-6.+sin(t*.2+seed*20.)*.3;float z=.02+step(.85,seed)*high*.04;al=.25+.45*abs(sin(t+seed*50.));
+ #endif
+ vec4 m=modelViewMatrix*vec4(q,1.);gl_Position=projectionMatrix*m;gl_PointSize=z*s/-m.z;k=seed;a=t*(seed-.5)*2.+seed*9.;}`,
+ fragmentShader:`varying float k,a,al;void main(){vec2 c=gl_PointCoord-.5;
+ #ifdef PETAL
+ c=mat2(cos(a),-sin(a),sin(a),cos(a))*c;c.x*=1.5+sin(a*1.7)*.6;float d=length(c+vec2(0.,c.x*c.x*.8));
+ #else
+ float d=length(c);
+ #endif
+ if(d>.5)discard;vec3 col=mix(vec3(.55,0.,.28),vec3(1.,.44,.69),k)*(.8+c.y);gl_FragColor=vec4(col,al*smoothstep(.5,.3,d));}`}));
+ o.frustumCulled=false;scene.add(o)}
+field(Math.round(110*Q),true);field(Math.round(500*Q),false);
+
+const comp=new THREE.EffectComposer(R);comp.addPass(new THREE.RenderPass(scene,cam));
+const bloom=new THREE.UnrealBloomPass(new THREE.Vector2(256,256),.35,.4,.45);comp.addPass(bloom);
+
+let dist=14,zoom=1,rx=0,ry=0;
+function resize(){const w=innerWidth,h=innerHeight,as=w/h,tn=Math.tan(Math.PI/10);
+ R.setSize(w,h);comp.setPixelRatio(PR);comp.setSize(w,h);cam.aspect=as;cam.setViewOffset(w,h,0,h*.02,w,h);
+ dist=Math.max(6.4/(2*tn*.74),4.7/(2*tn*as))+1;U.s.value=h*PR/(2*tn)}
+addEventListener('resize',resize);resize();
+
+const el=R.domElement,pts=new Map();let pinch=0;
+el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);pts.set(e.pointerId,e)};
+el.onpointerup=el.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0};
+const zoomBy=f=>zoom=Math.min(1.5,Math.max(.65,zoom*f));
+el.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;pts.set(e.pointerId,e);
+ if(pts.size>1){const[a,b]=[...pts.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pinch)zoomBy(pinch/d);pinch=d}
+ else{ry=Math.min(1,Math.max(-1,ry+(e.clientX-o.clientX)*.006));rx=Math.min(.45,Math.max(-.45,rx+(e.clientY-o.clientY)*.004))}};
+el.addEventListener('wheel',e=>{e.preventDefault();zoomBy(1+e.deltaY*.001)},{passive:false});
+
+const au=$('au');let ac,an,gain,freq,muted=false,started=false,T0=0;
+for(let i=0;i<9;i++)$('wave').appendChild(document.createElement('i'));
+const status=s=>$('st').textContent=s;
+function play(){
+ try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.82;gain=ac.createGain();gain.gain.value=0;
+  ac.createMediaElementSource(au).connect(an);an.connect(gain);gain.connect(ac.destination);freq=new Uint8Array(an.frequencyBinCount);
+  gain.gain.linearRampToValueAtTime(1,ac.currentTime+4)}ac.resume()}catch(e){}
+ au.play().catch(()=>status('Tap Play'))}
+$('go').onclick=()=>{play();started=true;T0=performance.now();$('intro').classList.add('gone');
+ setTimeout(()=>$('c1').style.opacity=.75,2000);setTimeout(()=>$('c2').style.opacity=.75,9000)};
+$('pp').onclick=()=>au.paused?play():au.pause();
+$('mu').onclick=()=>{muted=!muted;au.muted=muted;$('mu').textContent=muted?'Unmute':'Mute'};
+au.onplay=()=>{$('pp').textContent='Pause';status('Playing')};au.onpause=()=>{$('pp').textContent='Play';status('Paused')};
+au.onerror=()=>status('No audio');
+au.ontimeupdate=()=>{if(au.duration)$('seek').value=au.currentTime/au.duration*1000};
+$('seek').oninput=e=>{if(au.duration)au.currentTime=e.target.value/1000*au.duration};
+
+
+const band=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=freq[i];return s/(b-a)/255};
+const bars=$('wave').children;let last=performance.now();
+function frame(now){requestAnimationFrame(frame);
+ const dt=Math.min(.05,(now-last)/1000);last=now;if(!started)return;
+ U.t.value+=dt;U.p.value=(now-T0)/1000;const t=U.t.value;
+ let v=[0,0,0,0];
+ if(an&&!au.paused){an.getByteFrequencyData(freq);v=[band(1,6),band(6,50),band(80,250),band(1,250)]}
+ [U.bass,U.mid,U.high,U.amp].forEach((u,i)=>u.value+=(v[i]-u.value)*.18);
+ for(let i=0;i<9;i++)bars[i].style.height=3+(freq&&!au.paused?freq[3+i*9]/255*15:0)+'px';
+ bq.rotation.set(rx,ry+Math.sin(t*.25)*.22,0);bq.position.y=.35+Math.sin(t*.7)*.06;
+ tag.material.opacity=Math.min(1,Math.max(0,U.p.value-6.8));tag.rotation.z=-.3+Math.sin(t*1.2)*.06;
+ // opening close-up on the first rose, then pull back
+ const e=Math.min(1,Math.max(0,(U.p.value-2.5)/5)),k=e*e*(3-2*e);
+ cam.position.set(0,.9*(1-k),(4.6+(dist-4.6)*k)*zoom);cam.lookAt(0,1.25*(1-k),0);
+ bloom.strength=.28+U.amp.value*.25;
+ comp.render()}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
